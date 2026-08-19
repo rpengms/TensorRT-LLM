@@ -623,8 +623,17 @@ executor::OutputConfig getOutputConfigFromTensors(InputTensors const& inputsTens
     bool returnPerfMetrics{false};
     extractSingleton<bool>(inputsTensors, InputFieldsNames::returnPerfMetrics, returnPerfMetrics);
 
-    return executor::OutputConfig(returnLogProbs, returnContextLogits, returnGenerationLogits,
+    bool returnHiddenStates{false};
+    extractSingleton<bool>(inputsTensors, InputFieldsNames::returnHiddenStates, returnHiddenStates);
+
+    auto outConfig = executor::OutputConfig(returnLogProbs, returnContextLogits, returnGenerationLogits,
         false /* excludeInputFromOutput */, false /* returnEncoderOutput */, returnPerfMetrics);
+    if (returnHiddenStates)
+    {
+        outConfig.additionalModelOutputs = std::vector<executor::AdditionalModelOutput>{
+            executor::AdditionalModelOutput{"hidden_states", /*gatherContext=*/false}};
+    }
+    return outConfig;
 }
 
 std::optional<executor::ExternalDraftTokensConfig> getExternalDraftTokensConfigFromTensors(
