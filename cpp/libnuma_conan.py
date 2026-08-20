@@ -28,14 +28,17 @@ class LibnumaSystemConan(ConanFile):
             if arch == "x86_64":
                 # Debian/Ubuntu x86_64
                 lib_candidates.append("/usr/lib/x86_64-linux-gnu/libnuma.so")
+                lib_candidates.append("/usr/lib/x86_64-linux-gnu/libnuma.so.1")
             elif arch in ["armv8", "aarch64"]:
                 # Debian/Ubuntu aarch64
                 lib_candidates.append("/usr/lib/aarch64-linux-gnu/libnuma.so")
+                lib_candidates.append("/usr/lib/aarch64-linux-gnu/libnuma.so.1")
             else:
                 self.output.info(
                     f"Unrecognized architecture: {arch}, falling back to /usr/lib/libnuma.so"
                 )
                 lib_candidates.append("/usr/lib/libnuma.so")
+                lib_candidates.append("/usr/lib/libnuma.so.1")
             for lib in lib_candidates:
                 if os.path.exists(lib):
                     self.output.info(f"Using libnuma from: {lib}")

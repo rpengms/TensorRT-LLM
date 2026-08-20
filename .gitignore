@@ -62,6 +62,7 @@ llm-test-workspace/
 */tllm_debug/**
 *.patch
 !cpp/tensorrt_llm/deep_ep/*.patch
+build_artifacts*
 
 # Generated files
 cpp/include/tensorrt_llm/executor/version.h

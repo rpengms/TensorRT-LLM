@@ -32,6 +32,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <fstream>
 
 namespace tle = tensorrt_llm::executor;
@@ -704,6 +705,27 @@ executor::ExecutorConfig ModelInstanceState::getExecutorConfigFromParams()
         execConfig.setGuidedDecodingConfig(guidedConfig.value());
         TLLM_LOG_INFO("Guided decoding config has been provided and set as guided decoder.");
     }
+    try
+    {
+        auto additionalOutputsStr = model_state_->GetParameter<std::string>("additional_model_outputs");
+        std::vector<executor::AdditionalModelOutput> additionalOutputs;
+        for (auto const& name : utils::split(additionalOutputsStr, ','))
+        {
+            if (!name.empty())
+            {
+                additionalOutputs.emplace_back(name, /*gatherContext=*/false);
+            }
+        }
+        if (!additionalOutputs.empty())
+        {
+            execConfig.setAdditionalModelOutputs(additionalOutputs);
+            TLLM_LOG_INFO("additional_model_outputs: %s", additionalOutputsStr.c_str());
+        }
+    }
+    catch (std::exception const& e)
+    {
+        TLLM_LOG_INFO("additional_model_outputs is not set");
+    }
     return execConfig;
 }
 
@@ -1176,6 +1198,66 @@ std::tuple<TRITONBACKEND_Response*, bool, TRITONSERVER_Error*, int64_t> ModelIns
                     auto generationLogitsBuffer = utils::getResponseBuffer<float>(tritonResponse, generationLogitsShape,
                         generationLogitsType, OutputFieldsNames::generationLogits);
                     utils::flatten<float>(data, generationLogitsBuffer, generationLogitsShape);
+                }
+            }
+
+            // Slice generation_hidden_states to this step's new tokens.
+            // createResult ships the full buffer [beam, maxNewTokens, hidden].
+            // TTS streaming asserts len(tokens) == n_rows, so copy only the new rows.
+            // Offset is per-beam-row (beam_width=1): start = requestData.outputTokensSize, n = maxBeamLength.
+            // Do not use the summed outputTokensSize across beams.
+            if (requestData.outputNames.count(OutputFieldsNames::generationHiddenStates) > 0)
+            {
+                for (auto const& additional : result.additionalOutputs)
+                {
+                    if (additional.name != OutputFieldsNames::generationHiddenStates)
+                    {
+                        continue;
+                    }
+                    auto const& tensor = additional.output;
+                    auto const shape = tensor.getShape(); // [beam, maxNewTokens, hidden]
+                    TLLM_CHECK_WITH_INFO(shape.size() == 3,
+                        "generation_hidden_states expected rank-3 [beam, maxNewTokens, hidden]");
+                    auto const beam = shape[0];
+                    auto const maxNewTokens = shape[1];
+                    auto const hidden = shape[2];
+                    auto const start = requestData.outputTokensSize; // beam==1
+                    auto const n = static_cast<int64_t>(maxBeamLength);
+                    TLLM_CHECK_WITH_INFO(start + n <= maxNewTokens,
+                        "generation_hidden_states slice [%ld, %ld) exceeds maxNewTokens %ld", start, start + n,
+                        maxNewTokens);
+
+                    std::vector<int64_t> outShape{1, beam, n, hidden};
+                    auto const dtype = utils::to_triton_datatype(tensor.getDataType());
+                    auto const rowElems = hidden;
+                    auto const srcRowStride = maxNewTokens * rowElems;
+                    auto const dstRowStride = n * rowElems;
+
+                    auto copySlice = [&](auto typedDummy)
+                    {
+                        using T = decltype(typedDummy);
+                        auto* dst = static_cast<T*>(utils::getResponseBuffer<T>(
+                            tritonResponse, outShape, dtype, OutputFieldsNames::generationHiddenStates));
+                        auto const* src = static_cast<T const*>(tensor.getData());
+                        for (int64_t b = 0; b < beam; ++b)
+                        {
+                            std::copy(src + b * srcRowStride + start * rowElems,
+                                src + b * srcRowStride + (start + n) * rowElems, dst + b * dstRowStride);
+                        }
+                    };
+                    if (dtype == TRITONSERVER_TYPE_FP16)
+                    {
+                        copySlice(half{});
+                    }
+                    else if (dtype == TRITONSERVER_TYPE_FP32)
+                    {
+                        copySlice(float{});
+                    }
+                    else
+                    {
+                        TLLM_THROW("generation_hidden_states type is not supported");
+                    }
+                    break;
                 }
             }
 

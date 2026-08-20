@@ -72,6 +72,7 @@ struct InputFieldsNames
     // OutputConfig
     static constexpr char const* returnLogProbs = "return_log_probs";
     static constexpr char const* returnGenerationLogits = "return_generation_logits";
+    static constexpr char const* returnHiddenStates = "return_hidden_states";
     static constexpr char const* returnContextLogits = "return_context_logits";
     static constexpr char const* excludeInputFromOutput = "exclude_input_in_output";
     static constexpr char const* returnPerfMetrics = "return_perf_metrics";
@@ -146,6 +147,7 @@ struct OutputFieldsNames
     static constexpr char const* sequenceLength = "sequence_length";
     static constexpr char const* contextLogits = "context_logits";
     static constexpr char const* generationLogits = "generation_logits";
+    static constexpr char const* generationHiddenStates = "generation_hidden_states";
     static constexpr char const* outputLogProbs = "output_log_probs";
     static constexpr char const* cumLogProbs = "cum_log_probs";
     static constexpr char const* batchIndex = "batch_index";
